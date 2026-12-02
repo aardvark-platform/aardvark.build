@@ -65,7 +65,7 @@ module internal DotNet =
 
 module internal Process =
 
-    let run (writeOutputToConsole: bool) (directory: string option) (cmd: string) (args: string) =
+    let run (writeOutputToConsole: bool) (directory: string option) (environment: (string * string) list) (cmd: string) (args: string) =
         use p = new Process()
         p.StartInfo.FileName <- cmd
         p.StartInfo.Arguments <- args
@@ -74,6 +74,9 @@ module internal Process =
         p.StartInfo.UseShellExecute <- false
         p.StartInfo.CreateNoWindow <- true
         p.StartInfo.WorkingDirectory <- directory |> Option.defaultValue null
+
+        for name, value in environment do
+            p.StartInfo.Environment.[name] <- value
 
         let output = ResizeArray<string>()
         p.OutputDataReceived.Add (fun args ->

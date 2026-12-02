@@ -47,9 +47,12 @@ module AardpackTests =
 
     module private Aardpack =
 
-        let run (args: string) =
-            Process.run true None aardpackPath $"{args} --configuration {config} --dry-run" // Don't ever forget --dry-run here
+        let runWith (directory: string option) (environment: (string * string) list) (args: string) =
+            Process.run true directory environment (Path.GetFullPath aardpackPath) $"{args} --configuration {config} --dry-run" // Don't ever forget --dry-run here
             |> String.concat Environment.NewLine
+
+        let run (args: string) =
+            runWith None [] args
 
     [<SetUp>]
     let Setup() =
@@ -80,6 +83,20 @@ module AardpackTests =
             let nuspec = zip.ReadEntry("TestLibA.nuspec")
             nuspec |> should contain "<version>1.2.3</version>"
             nuspec |> should contain "<releaseNotes>- TestLibA changes"
+        )
+
+    [<Test>]
+    let ``[Aardpack] Build with rolled-forward global.json SDK version``() =
+        // No SDK directory is named exactly 10.0.0, so FAKE falls back to a bare "dotnet" executable and used
+        // to prepend an empty entry to PATH. With NoDefaultCurrentDirectoryInExePath=1, cmd.exe then resolves
+        // no command names, and the build's "dotnet paket restore" failed with exit code 9009 (Windows).
+        tempDir (fun workDir ->
+            File.WriteAllText(Path.Combine(workDir, "global.json"), """{ "sdk": { "version": "10.0.0", "rollForward": "latestFeature" } }""")
+            let outputDir = Path.GetFullPath(Path.Combine(workDir, "pack"))
+            let environment = [ "NoDefaultCurrentDirectoryInExePath", "1" ]
+            let output = Aardpack.runWith (Some (Path.GetFullPath workDir)) environment $"--output \"{outputDir}\" \"{Path.GetFullPath testLibAProj}\""
+            output |> should contain "DotNet:Build"
+            Assert.That(Path.Combine(outputDir, "TestLibA.1.2.3.nupkg"), Does.Exist)
         )
 
     [<Test>]
