@@ -50,6 +50,21 @@ type PackTarget =
 [<AutoOpen>]
 module Utilities =
 
+    // FAKE falls back to the bare executable name when no .NET installation has an SDK folder named exactly as
+    // the global.json version (e.g. when it rolls forward), and then prepends the executable's directory to PATH,
+    // i.e. an empty entry. With NoDefaultCurrentDirectoryInExePath set, cmd.exe resolves no command names for
+    // such a PATH, which breaks every Exec of the build. Resolving the executable on PATH avoids the empty entry.
+    let resolveOnPath (executable: string) =
+        if Path.IsPathRooted executable then
+            executable
+        else
+            let path = System.Environment.GetEnvironmentVariable "PATH" |> Option.ofObj |> Option.defaultValue ""
+
+            path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            |> Seq.map (fun dir -> Path.Combine(dir.Trim('"'), executable))
+            |> Seq.tryFind File.Exists
+            |> Option.defaultValue executable
+
     // Tries to find a file in the given directory, recursively going up a level if not found.
     let tryFindFile (kind: string) (tryGetFileInDirectory: string -> string option) (parse: string -> 'T) =
         let cache = Dictionary<string, 'T>()
@@ -326,7 +341,11 @@ module Program =
                                 NoLogo = true
                                 MSBuildParams = { o.MSBuildParams with DisableInternalBinLog = true } // https://github.com/fsprojects/FAKE/issues/2595
                                 Configuration = config
-                                Common = { o.Common with Verbosity = Some DotNet.Verbosity.Minimal; RedirectOutput = true }
+                                Common =
+                                    { o.Common with
+                                        DotNetCliPath = resolveOnPath o.Common.DotNetCliPath
+                                        Verbosity = Some DotNet.Verbosity.Minimal
+                                        RedirectOutput = true }
                             }
                         )
                         Log.stop()
